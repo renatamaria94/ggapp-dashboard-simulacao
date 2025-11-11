@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>GGAPP — Dashboard</title>
+<link rel="icon" href="assets/logo.png" />
+<link rel="stylesheet" href="styles.css" />
+<style>
+.container{max-width:1100px;margin:0 auto;padding:0 1.2rem;}
+.header{position:sticky;top:0;background:rgba(247,248,250,.7);backdrop-filter:saturate(150%) blur(8px);border-bottom:1px solid rgba(0,0,0,.06);z-index:10;}
+.header-inner{display:flex;align-items:center;gap:1rem;padding:.6rem 0;}
+.brand{display:flex;align-items:center;gap:.6rem;font-weight:700;}
+.brand .logo{width:40px;height:40px;object-fit:contain;}
+.menu{display:flex;gap:1rem;list-style:none;margin:0;padding:0;}
+.menu a{text-decoration:none;font-weight:600;color:#222}
+.section{padding:2rem 0;}
+.dash-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:1rem;margin:1rem 0;}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1rem;margin:1rem 0;}
+.kpi{background:var(--card);box-shadow:var(--shadow);padding:1rem;border-radius:16px;}
+.kpi h4{margin:.2rem 0 .3rem 0;}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:1rem;margin:1rem 0;}
+canvas{background:var(--card);box-shadow:var(--shadow);border-radius:16px;padding:1rem;}
+.table{overflow:auto;border-radius:16px;box-shadow:var(--shadow);}
+table{width:100%;border-collapse:collapse;background:#fff}
+th,td{padding:.7rem .8rem;border-bottom:1px solid #eee;text-align:left;}
+</style>
+</head>
+<body>
+<header class="header">
+  <div class="container header-inner">
+    <div class="brand"><img src="assets/logo.png" class="logo" alt="GGAPP"/><span>GGAPP — Dashboard</span></div>
+    <ul class="menu">
+      <li><a href="index.html#inicio">Início</a></li>
+      <li><a href="index.html#metodologia">Metodologia</a></li>
+      <li><a href="index.html#projetos">Projetos</a></li>
+      <li><a href="index.html#contato">Contato</a></li>
+    </ul>
+    <span style="margin-left:auto"></span>
+  </div>
+</header>
+<main class="container section">
+  <h1>Dashboard de Indicadores</h1>
+  <p>Exemplo estático alimentado por CSV (<code>data/indicadores.csv</code>). Substitua pelos seus dados.</p>
+
+  <div class="dash-controls">
+    <label>Área temática <select id="area"></select></label>
+    <label>RPA <select id="rpa"></select></label>
+    <label>Ano inicial <select id="anoIni"></select></label>
+    <label>Ano final <select id="anoFim"></select></label>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><h4>Média no período</h4><div id="kpiMedia" style="font-size:2rem;font-weight:800;">—</div></div>
+    <div class="kpi"><h4>Variação % (primeiro → último)</h4><div id="kpiVar" style="font-size:2rem;font-weight:800;">—</div></div>
+    <div class="kpi"><h4>Top RPA (média)</h4><div id="kpiTop" style="font-size:1.6rem;font-weight:800;">—</div></div>
+  </div>
+
+  <div class="charts">
+    <div><h3>Série temporal</h3><canvas id="chartLine" height="220"></canvas></div>
+    <div><h3>Média por RPA</h3><canvas id="chartBar" height="220"></canvas></div>
+  </div>
+
+  <div class="table">
+    <table id="tbl">
+      <thead><tr><th>Área</th><th>RPA</th><th>Ano</th><th>Indicador</th><th>Valor</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<script>
+let raw=[];
+const selects={area:document.getElementById('area'),rpa:document.getElementById('rpa'),anoIni:document.getElementById('anoIni'),anoFim:document.getElementById('anoFim')};
+const kpiMedia=document.getElementById('kpiMedia'),kpiVar=document.getElementById('kpiVar'),kpiTop=document.getElementById('kpiTop');
+const tbody=document.querySelector('#tbl tbody');
+let lineChart,barChart;
+
+fetch('data/indicadores.csv').then(r=>r.text()).then(t=>{raw=parseCSV(t);initFilters();update();});
+
+function parseCSV(t){const [h,...ls]=t.trim().split(/\r?\n/);const cols=h.split(',');return ls.map(l=>{const p=l.split(',');const o={};cols.forEach((c,i)=>o[c]=p[i]);o.ano=+o.ano;o.valor=+o.valor;return o;});}
+function unique(a,k){return [...new Set(a.map(d=>d[k]))];}
+function fill(sel,vals){sel.innerHTML=vals.map(v=>`<option value="${v}">${v}</option>`).join('');}
+function initFilters(){fill(selects.area,unique(raw,'area'));fill(selects.rpa,['Todas',...unique(raw,'rpa')]);let anos=unique(raw,'ano').sort((a,b)=>a-b);fill(selects.anoIni,anos);fill(selects.anoFim,anos);selects.anoIni.value=anos[0];selects.anoFim.value=anos[anos.length-1];Object.values(selects).forEach(s=>s.addEventListener('change',update));}
+function mean(arr){arr=arr.filter(x=>isFinite(x));return arr.length?arr.reduce((a,b)=>a+b,0)/arr.length:NaN;}
+function groupMean(data,key){const g={};data.forEach(d=>{(g[d[key]]||(g[d[key]]=[])).push(d.valor)});return Object.entries(g).map(([k,vals])=>({key:k,mean:mean(vals)}));}
+function groupSeries(data){const g={};data.forEach(d=>{(g[d.rpa]||(g[d.rpa]={}))[d.ano]=d.valor;});const anos=[...new Set(data.map(d=>d.ano))].sort((a,b)=>a-b);return Object.entries(g).map(([r,map])=>({label:r,data:anos.map(a=>map[a]??null)}));}
+function update(){const area=selects.area.value,rpa=selects.rpa.value,a0=+selects.anoIni.value,a1=+selects.anoFim.value;let data=raw.filter(d=>d.area===area && d.ano>=a0 && d.ano<=a1);if(rpa!=='Todas') data=data.filter(d=>d.rpa===rpa);
+  const media=mean(data.map(d=>d.valor));kpiMedia.textContent=isFinite(media)?media.toFixed(1):'—';
+  const years=[...new Set(data.map(d=>d.ano))].sort((a,b)=>a-b);const first=mean(data.filter(d=>d.ano===years[0]).map(d=>d.valor));const last=mean(data.filter(d=>d.ano===years[years.length-1]).map(d=>d.valor));const varpct=isFinite(first)&&isFinite(last)?((last-first)/first*100):NaN;kpiVar.textContent=isFinite(varpct)?(varpct>=0?'+':'')+varpct.toFixed(1)+'%':'—';
+  const byRPA=groupMean(raw.filter(d=>d.area===area && d.ano>=a0 && d.ano<=a1),'rpa');if(byRPA.length){const top=byRPA.slice().sort((a,b)=>b.mean-a.mean)[0];kpiTop.textContent=`${top.key} (${top.mean.toFixed(1)})`;} else{kpiTop.textContent='—';}
+  const series=groupSeries(data);renderLine(years,series);renderBar(byRPA);
+  tbody.innerHTML=data.map(d=>`<tr><td>${d.area}</td><td>${d.rpa}</td><td>${d.ano}</td><td>${d.indicador}</td><td>${d.valor.toFixed(2)}</td></tr>`).join('');
+}
+function renderLine(labels,datasets){const ctx=document.getElementById('chartLine').getContext('2d'); if(lineChart) lineChart.destroy(); lineChart=new Chart(ctx,{type:'line',data:{labels,datasets:datasets.map(s=>({label:s.label,data:s.data,spanGaps:true,tension:.3}))},options:{plugins:{legend:{position:'bottom'}},scales:{y:{beginAtZero:true,max:100}}}});}
+function renderBar(byRPA){const ctx=document.getElementById('chartBar').getContext('2d'); if(barChart) barChart.destroy(); barChart=new Chart(ctx,{type:'bar',data:{labels:byRPA.map(d=>d.key),datasets:[{label:'Média',data:byRPA.map(d=>d.mean)}]},options:{plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,max:100}}}});}
+</script>
+</body>
+</html>
